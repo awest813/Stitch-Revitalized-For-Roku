@@ -61,21 +61,22 @@ sub sendAppOpenedEvents()
 end sub
 
 sub cleanUserData()
-    active_user = get_setting("active_user", "$default$")
-    if active_user <> "$default$"
-        unset_user_setting("access_token")
-        unset_user_setting("device_code")
-        ? "default Registry keys: "; getRegistryKeys("$default$")
-        NukeRegistry(active_user)
+    device_code = get_user_setting("device_code")
+    ' Only drop account data: preferences and history stay in the profile, so
+    ' an expired login (or an anonymous launch, which has no token to validate)
+    ' does not reset them.
+    for each key in ["access_token", "refresh_token", "login", "id", "display_name", "profile_image_url"]
+        unset_user_setting(key)
+    end for
+    if get_setting("active_user", "$default$") <> "$default$"
         set_setting("active_user", "$default$")
-        ? "active User: "; get_setting("active_user", "$default$")
-    else
-        ' Anonymous users have no token, so validation fails on every launch.
-        ' Only drop leftover account data — wiping the whole section would reset
-        ' their preferences (chat, quality, proxy URL, ...) each time.
-        for each key in ["access_token", "refresh_token", "login", "id", "display_name", "profile_image_url"]
-            unset_user_setting(key)
-        end for
+        ' Login moved the device code out of this profile, and every Twitch
+        ' request is blocked without one.
+        if device_code <> invalid then set_user_setting("device_code", device_code)
+        ' The page was requested with the rejected token, so it came back empty
+        if m.activeNode <> invalid and m.activeNode.id = "Following"
+            m.activeNode.refresh = true
+        end if
     end if
 end sub
 

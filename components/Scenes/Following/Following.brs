@@ -7,6 +7,11 @@ sub init()
     ' m.allChannels.observeField("itemSelected", "handleItemSelected")
     m.rowlist.ObserveField("itemSelected", "handleItemSelected")
     m.offlineList = m.top.findNode("offlineList")
+    loadContent()
+end sub
+
+sub loadContent()
+    m.GetContentTask = destroyTask(m.GetContentTask, "response")
     m.GetContentTask = createApiTask("getFollowingPageQuery", "decideRoute")
 end sub
 

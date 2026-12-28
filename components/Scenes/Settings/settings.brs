@@ -312,8 +312,12 @@ end function
 sub performLogout()
     active_user = get_setting("active_user", "$default$")
     if active_user <> "$default$"
+        device_code = get_user_setting("device_code")
         NukeRegistry(active_user)
         set_setting("active_user", "$default$")
+        ' Login moved the device code out of this profile, and every Twitch
+        ' request is blocked without one.
+        if device_code <> invalid then set_user_setting("device_code", device_code)
     else
         for each key in getRegistryKeys("$default$")
             if key <> "temp_device_code" and key <> "device_code"

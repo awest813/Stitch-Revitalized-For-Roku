@@ -2,6 +2,7 @@
 <component name="Following" extends="SceneManagerGroup" initialFocus="homeRowList">
     <interface>
         <field id="doOffline" type="bool" value="false" />
+        <field id="refresh" type="bool" value="false" alwaysNotify="true" onChange="loadContent" />
     </interface>
     <script type="text/brightscript" uri="Following.brs" />
     <script type="text/brightscript" uri="pkg:/source/utils/misc.brs" />
