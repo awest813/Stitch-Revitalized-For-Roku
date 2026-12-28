@@ -3,6 +3,16 @@
 ' Versions are displayed in ascending order; multiple versions are shown when the user skipped an update.
 function getChangelog() as object
     return {
+        "2.6.1": [
+            "Fix: Settings and watch history are no longer reset at every launch when you're not logged in",
+            "Fix: Streams that fail to load now show a clear message instead of a black screen or endless retrying",
+            "Fix: Browsing keeps working after you log out or your login expires",
+            "Fix: A brief network problem at launch no longer logs you out",
+            "Fix: Categories with only a few live streams no longer look empty",
+            "Fix: Live streams can now be played from channels opened through Recently Watched",
+            "Improved: Playback steps down to a lower quality when a stream has problems",
+            "Improved: Chat no longer sends your login details, and reconnects more reliably"
+        ],
         "2.6.0": [
             "New: Recently Watched sidebar now shows a live indicator — a red dot appears on streamers who are currently live",
             "Improved: Top bar and left sidebar are now smaller, giving more screen space to content",
