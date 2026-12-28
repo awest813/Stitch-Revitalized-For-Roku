@@ -65,6 +65,7 @@ sub handleTextInput()
     if m.kb.text <> invalid and m.kb.text <> ""
         m.rowlist.visible = false
         m.rowlist.content = invalid
+        m.GetContentTask = destroyTask(m.GetContentTask, "response")
         m.GetContentTask = createApiTask("getSearchQuery", "handleRecommendedSections", { query: m.kb.text.toStr() })
     end if
 end sub
@@ -110,7 +111,7 @@ sub buildContentNodeFromShelves(shelves)
             rowItem.contentId = item.Id
             rowItem.previewImageURL = Substitute("https://static-cdn.jtvnw.net/previews-ttv/live_user_{0}-{1}x{2}.jpg", item.login, "1280", "720")
             rowItem.contentTitle = item.displayName
-            rowItem.followerCount = item.followers.totalCount
+            rowItem.followerCount = item.followers?.totalCount
             rowItem.streamerDisplayName = item.displayName
             rowItem.streamerLogin = item.login
             rowItem.streamerId = item.id
@@ -131,6 +132,7 @@ sub buildContentNodeFromShelves(shelves)
         Games.push(rowItem)
     end for
     for each VOD in shelves.videos
+        if VOD.owner = invalid then continue for
         rowItem = {}
         rowItem.contentType = "VOD"
         rowItem.contentId = VOD.Id

@@ -31,8 +31,17 @@ sub init()
 end sub
 
 ' Build (or rebuild) item nodes from registry history.
-' Called on init and by refresh timer.
+' Called on init and by refresh timer. When the history is unchanged only the
+' live status is refreshed, so avatars and dots don't flicker every 30 seconds.
 sub buildItems()
+    history = RW_Load()
+    historyKey = FormatJson(history)
+    if historyKey = m.historyKey
+        fetchLiveStatus()
+        return
+    end if
+    m.historyKey = historyKey
+
     ' Remove previously created item children (children 2+ are items; 0=bg, 1=icon)
     if m.items.Count() > 0
         m.top.removeChildren(m.items)
@@ -44,8 +53,7 @@ sub buildItems()
     m.min = 0
     m.max = m.visibleWindow - 1
 
-    history = RW_Load()
-    if history = invalid or history.Count() = 0 then return
+    if history.Count() = 0 then return
 
     translationY = m.itemStartY
     index = 0

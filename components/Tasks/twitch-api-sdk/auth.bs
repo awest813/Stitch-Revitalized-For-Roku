@@ -28,7 +28,8 @@ function validateOauthToken() as object
     })
     sendResult = req.send()
     if sendResult = invalid
-        m.top.response = { "tokenValid": false }
+        ' No answer from Twitch says nothing about the token. Leave response
+        ' unset so a network outage at launch does not log the user out.
         m.top.control = TaskControl.STOP
         return invalid
     end if
@@ -65,7 +66,8 @@ sub getRendezvouzToken()
     m.top.response = {
         device_code: rsp.device_code,
         user_code: rsp.user_code,
-        interval: rsp?.interval ?? 5
+        interval: rsp?.interval ?? 5,
+        expires_in: rsp?.expires_in ?? 1800
     }
     m.top.control = TaskControl.STOP
 end sub
@@ -87,20 +89,19 @@ function getOauthToken()
         },
         method: "POST"
     })
-    while true
+    ' Codes expire (30 min by default). Stop polling then and answer without an
+    ' access_token so LoginPage can request a fresh code.
+    elapsed = CreateObject("roTimespan")
+    while elapsed.TotalSeconds() < m.top.request.params.expires_in
         rsp = ParseJSON(req.send())
         if rsp <> invalid and rsp.DoesExist("access_token")
             exit while
         end if
         sleep(5000)
     end while
-    if rsp <> invalid and rsp?.access_token <> invalid
-        m.top.response = {
-            access_token: rsp.access_token
-        }
-    else
-        m.top.response = invalid
-    end if
+    m.top.response = {
+        access_token: rsp?.access_token
+    }
     m.top.control = TaskControl.STOP
     return invalid
 end function

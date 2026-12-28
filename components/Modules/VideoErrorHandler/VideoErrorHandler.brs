@@ -7,20 +7,16 @@ sub init()
     m.currentRetryCount = 0
     m.lastErrorTime = 0
     m.errorHistory = []
-    m.bufferStallCount = 0
-    m.maxBufferStalls = 5
-    m.bufferStallTimeout = 10000 ' 10 seconds
-    m.lastBufferTime = 0
 
     ' Error recovery strategies
     m.recoveryStrategies = {
         "connection_error": "retry_with_backoff",
         "buffer_timeout": "quality_downgrade",
-        "stream_unavailable": "retry_different_quality",
+        "stream_unavailable": "quality_downgrade",
         "stream_not_found": "fail_immediately",
-        "authentication_error": "refresh_token",
-        "excessive_buffering": "switch_to_lower_quality",
-        "stream_format_error": "retry_different_quality",
+        "authentication_error": "retry_with_backoff",
+        "excessive_buffering": "quality_downgrade",
+        "stream_format_error": "quality_downgrade",
         "media_decode_error": "quality_downgrade",
         "server_error": "retry_with_backoff",
         "codec_incompatible": "fail_immediately"
@@ -43,91 +39,29 @@ function handleVideoError(errorCode as integer, errorMessage as string, video as
 
     recovery = {
         shouldRetry: false,
-        action: "none",
+        action: "fail",
         delay: 0,
         newContent: invalid
     }
 
-    if strategy = "retry_with_backoff"
-        if m.currentRetryCount < m.maxRetries
-            m.currentRetryCount = m.currentRetryCount + 1
-            recovery.shouldRetry = true
-            recovery.action = "retry"
-            recovery.delay = calculateBackoffDelay()
-            ' ? "[VideoErrorHandler] Retrying playback (attempt "; m.currentRetryCount; " of "; m.maxRetries; ")"
-        else
-            recovery.action = "fail"
-            ' ? "[VideoErrorHandler] Max retries reached, playback failed"
-        end if
-
-    else if strategy = "quality_downgrade"
+    if strategy = "quality_downgrade"
         newQuality = getNextLowerQuality(video)
         if newQuality <> invalid
             recovery.shouldRetry = true
             recovery.action = "change_quality"
             recovery.newContent = newQuality
-            recovery.delay = 1000
-            ' ? "[VideoErrorHandler] Switching to lower quality: "; newQuality.qualityID
-        else
-            recovery.action = "retry"
-            recovery.delay = 2000
+            return recovery
         end if
-
-    else if strategy = "retry_different_quality"
-        alternativeQuality = getAlternativeQuality(video, contentRequested)
-        if alternativeQuality <> invalid
-            recovery.shouldRetry = true
-            recovery.action = "change_quality"
-            recovery.newContent = alternativeQuality
-            recovery.delay = 1500
-            ' ? "[VideoErrorHandler] Trying alternative quality: "; alternativeQuality.qualityID
-        end if
-
-    else if strategy = "refresh_token"
-        ' Trigger token refresh
-        recovery.shouldRetry = true
-        recovery.action = "refresh_auth"
-        recovery.delay = 500
-        ' ? "[VideoErrorHandler] Requesting authentication refresh"
-
-    else if strategy = "switch_to_lower_quality"
-        ' Force switch to lower quality for buffer issues
-        recovery.shouldRetry = true
-        recovery.action = "force_lower_quality"
-        recovery.delay = 2000
+        ' Nothing lower to switch to — fall through to a plain retry
     end if
 
-    return recovery
-end function
-
-function handleBufferStall(video as object) as object
-    currentTime = CreateObject("roDateTime").AsSeconds()
-
-    ' Check if this is a new buffer stall
-    if currentTime - m.lastBufferTime > m.bufferStallTimeout
-        m.bufferStallCount = 0
-    end if
-
-    m.bufferStallCount = m.bufferStallCount + 1
-    m.lastBufferTime = currentTime
-
-    recovery = {
-        shouldRecover: false,
-        action: "wait",
-        delay: 0
-    }
-
-    if m.bufferStallCount > m.maxBufferStalls
-        ' ? "[VideoErrorHandler] Excessive buffering detected ("; m.bufferStallCount; " stalls)"
-        recovery.shouldRecover = true
-        recovery.action = "reduce_quality"
-        recovery.delay = 1000
-        m.bufferStallCount = 0
-    else if m.bufferStallCount > 3
-        ' Adjust buffering config
-        recovery.shouldRecover = true
-        recovery.action = "adjust_buffer"
-        recovery.delay = 0
+    ' Every plain retry counts against maxRetries, so a persistent error always
+    ' ends in "fail" and the user gets a message instead of an endless loop.
+    if strategy <> "fail_immediately" and m.currentRetryCount < m.maxRetries
+        m.currentRetryCount = m.currentRetryCount + 1
+        recovery.shouldRetry = true
+        recovery.action = "retry"
+        recovery.delay = calculateBackoffDelay()
     end if
 
     return recovery
@@ -180,89 +114,44 @@ function calculateBackoffDelay() as integer
     return delay
 end function
 
+' Returns { qualityID, qualityIndex } of the next lower quality, or invalid when
+' there is none. qualityOptions is ordered: "Automatic", then highest to lowest.
 function getNextLowerQuality(video as object) as object
-    if video.qualityOptions = invalid or video.qualityOptions.count() = 0
-        return invalid
-    end if
+    options = video.qualityOptions
+    if options = invalid then return invalid
 
-    currentQuality = video.selectedQuality
-    if currentQuality = invalid
-        return invalid
-    end if
-
-    ' Find current quality index
-    currentIndex = -1
-    for i = 0 to video.qualityOptions.count() - 1
-        if video.qualityOptions[i] = currentQuality
+    currentIndex = 0
+    for i = 0 to options.count() - 1
+        if options[i] = video.selectedQuality
             currentIndex = i
             exit for
         end if
     end for
 
-    ' Get next lower quality (higher index typically means lower quality)
-    if currentIndex >= 0 and currentIndex < video.qualityOptions.count() - 1
-        return {
-            qualityID: video.qualityOptions[currentIndex + 1],
-            isLowerQuality: true
-        }
+    nextIndex = currentIndex + 1
+    if currentIndex = 0
+        ' On Automatic, index 1 is the highest quality — start mid-range instead
+        nextIndex = Int(options.count() / 2)
+        if nextIndex < 2 then return invalid
     end if
+    if nextIndex >= options.count() then return invalid
 
-    return invalid
-end function
-
-function getAlternativeQuality(video as object, contentRequested as object) as object
-    if video.qualityOptions = invalid or video.qualityOptions.count() = 0
-        return invalid
-    end if
-
-    ' Try to find a mid-range quality as alternative
-    qualityCount = video.qualityOptions.count()
-    if qualityCount > 2
-        midIndex = Int(qualityCount / 2)
-        return {
-            qualityID: video.qualityOptions[midIndex],
-            isAlternative: true
-        }
-    end if
-
-    return invalid
+    return {
+        qualityID: options[nextIndex],
+        qualityIndex: nextIndex
+    }
 end function
 
 sub resetErrorState()
     m.currentRetryCount = 0
-    m.bufferStallCount = 0
     m.errorHistory = []
     ' ? "[VideoErrorHandler] Error state reset"
 end sub
-
-function shouldGiveUp() as boolean
-    ' Check if we should stop trying based on error history
-    if m.errorHistory.count() > 10
-        ' Too many errors in this session
-        return true
-    end if
-
-    ' Check for repeated errors in short time
-    currentTime = CreateObject("roDateTime").AsSeconds()
-    recentErrors = 0
-    for each error in m.errorHistory
-        if currentTime - error.timestamp < 60 ' Within last minute
-            recentErrors = recentErrors + 1
-        end if
-    end for
-
-    if recentErrors > 5
-        return true
-    end if
-
-    return false
-end function
 
 function getErrorStatistics() as object
     stats = {
         totalErrors: m.errorHistory.count(),
         retryCount: m.currentRetryCount,
-        bufferStalls: m.bufferStallCount,
         errorTypes: {}
     }
 

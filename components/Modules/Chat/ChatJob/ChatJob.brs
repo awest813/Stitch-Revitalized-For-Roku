@@ -5,20 +5,15 @@ end sub
 
 sub loginToChat(tcpListen)
     tcpListen.SendStr("CAP REQ :twitch.tv/tags twitch.tv/commands" + Chr(13) + Chr(10))
-    user_auth_token = get_user_setting("access_token")
-    m.loggedInUsername = get_user_setting("login")
-    if m.loggedInUsername <> invalid and m.loggedInUsername <> "" and user_auth_token <> invalid and user_auth_token <> ""
-        tcpListen.SendStr("PASS oauth:" + user_auth_token + Chr(13) + Chr(10))
-        tcpListen.SendStr("USER " + m.loggedInUsername + " 8 * :" + m.loggedInUsername + Chr(13) + Chr(10))
-        tcpListen.SendStr("NICK " + m.loggedInUsername + Chr(13) + Chr(10))
-    else
-        tcpListen.SendStr("PASS SCHMOOPIIE" + Chr(13) + Chr(10))
-        tcpListen.SendStr("NICK justinfan32006" + Chr(13) + Chr(10))
-    end if
+    ' Chat is read-only and roStreamSocket has no TLS, so always join anonymously
+    ' rather than sending the user's OAuth token in clear text.
+    tcpListen.SendStr("PASS SCHMOOPIIE" + Chr(13) + Chr(10))
+    tcpListen.SendStr("NICK justinfan32006" + Chr(13) + Chr(10))
 end sub
 
 function reconnectToChat(tcpListen, addr) as object
     tcpListen.Close()
+    sleep(1000) ' don't hammer the server while the network is down
     tcpListen = createObject("roStreamSocket")
     tcpListen.SetSendToAddress(addr)
     tcpListen.notifyReadable(true)
@@ -55,10 +50,11 @@ sub main()
             if tcpListen.GetCountRcvBuf() > 0
                 while not get = Chr(10)
                     get = tcpListen.ReceiveStr(1)
-                    '? "receive Status " tcpListen.Status()
+                    if get = "" then exit while ' connection closed mid-line
                     received += get
                 end while
             end if
+            if received = "" then sleep(20) ' nothing to read, yield the CPU
             if tcpListen.GetCountRcvBuf() = 0 and tcpListen.IsReadable()
                 tcpListen = reconnectToChat(tcpListen, addr)
             end if

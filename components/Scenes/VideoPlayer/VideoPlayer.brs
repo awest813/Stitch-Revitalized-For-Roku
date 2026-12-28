@@ -95,13 +95,19 @@ sub initChat()
 end sub
 
 sub onQualityChangeRequested()
+    if m.top.metadata = invalid then return
+    quality = m.top.metadata[m.video.qualityChangeRequest]
+    if quality = invalid then return
     new_content = CreateObject("roSGNode", "TwitchContentNode")
     new_content.setFields(m.top.contentRequested.getFields()) ' Preserve original request fields
-    new_content.setFields(m.top.metadata[m.video.qualityChangeRequest]) ' Apply new quality fields
+    new_content.setFields(quality) ' Apply new quality fields
     m.top.content = new_content ' Update the main content node for VideoPlayer
     m.allowBreak = false
     exitPlayer() ' This will clean up the old video
     playContent() ' This will play the new m.top.content
+    ' playContent created a new video node; tell it which quality is active so a
+    ' later automatic downgrade steps down from here.
+    m.video.selectedQuality = quality.qualityID
     m.allowBreak = true
 end sub
 
@@ -128,7 +134,6 @@ sub playContent(isRecovery = false as boolean)
     m.reconnectAttempts = 0
 
     ' Reset buffering state so stale timers from prior attempts don't persist
-    m.bufferStartTime = 0
     m.lastBufferState = ""
     if m.bufferCheckTimer <> invalid
         m.bufferCheckTimer.control = "stop"
@@ -168,7 +173,7 @@ sub playContent(isRecovery = false as boolean)
         m.video.unobserveField("position")
         m.video.unobserveField("state")
         m.video.unobserveField("duration")
-        m.video.unobserveField("back") ' CustomVideo specific
+        m.video.unobserveField("back")
 
         m.top.removeChild(m.video)
         m.video = invalid
@@ -233,9 +238,8 @@ sub playContent(isRecovery = false as boolean)
     m.video.observeField("toggleChat", "onToggleChat")
     if isLiveContent
         m.video.observeField("QualityChangeRequestFlag", "onQualityChangeRequested") ' StitchVideo specific
-    else
-        m.video.observeField("back", "onVideoBack") ' CustomVideo specific
     end if
+    m.video.observeField("back", "onVideoBack")
     m.video.observeField("position", "onPositionChanged")
     m.video.observeField("state", "onVideoStateChange")
     m.video.observeField("duration", "onDurationChanged")
@@ -355,9 +359,8 @@ sub exitPlayer()
         m.video.unobserveField("toggleChat")
         if m.video.isSubtype("StitchVideo")
             m.video.unobserveField("QualityChangeRequestFlag")
-        else if m.video.isSubtype("CustomVideo")
-            m.video.unobserveField("back")
         end if
+        m.video.unobserveField("back")
         m.video.unobserveField("position")
         m.video.unobserveField("state")
         m.video.unobserveField("duration")
@@ -397,7 +400,6 @@ sub init()
     m.errorHandler = CreateObject("roSGNode", "VideoErrorHandler")
     m.bufferCheckTimer = invalid
     m.lastBufferState = ""
-    m.bufferStartTime = 0
 
     ' ===== Robust LIVE stall watchdog / reconnect =====
     ' Detects the common Twitch post-ad freeze where state stays "playing"
@@ -433,7 +435,7 @@ end sub
 sub onChatVisibilityChange()
     if m.chatWindow <> invalid and m.video <> invalid
         if m.chatWindow.visible
-            ' Example: Chat takes up 320px, video takes remaining width
+            ' Chat takes up 320px, video takes remaining width
             m.chatWindow.translation = [1280 - 320, 0] ' Position chat on the right
             m.chatWindow.height = 720 ' Full height
             m.chatWindow.width = 320
@@ -572,90 +574,33 @@ sub handleStreamError(errorStr = invalid as dynamic)
 
     recovery = m.errorHandler.callFunc("handleVideoError", errorCode, errorMessage, m.video, m.top.contentRequested)
 
-    if recovery.shouldRetry
-        if recovery.action = "retry"
-            ? getLogTimestamp(); " [VideoPlayer] Retry action with delay: "; recovery.delay; " errorCode="; errorCode; " errorMsg="; errorMessage
-            showTemporaryMessage("Reconnecting...")
+    if recovery.shouldRetry and recovery.action = "change_quality"
+        showTemporaryMessage("Switching to lower quality...")
+        m.video.qualityChangeRequest = recovery.newContent.qualityIndex
+        onQualityChangeRequested()
+    else if recovery.shouldRetry
+        ? getLogTimestamp(); " [VideoPlayer] Retry action with delay: "; recovery.delay; " errorCode="; errorCode; " errorMsg="; errorMessage
+        showTemporaryMessage("Reconnecting...")
 
-            ' Cancel any in-flight retry timer before creating a new one
-            if m.retryTimer <> invalid
-                m.retryTimer.control = "stop"
-                m.retryTimer.unobserveField("fire")
-                m.retryTimer = invalid
-            end if
-            m.retryTimer = CreateObject("roSGNode", "Timer")
-            m.retryTimer.duration = recovery.delay / 1000
-            m.retryTimer.repeat = false
-            m.retryTimer.observeField("fire", "retryPlayback")
-            m.retryTimer.control = "start"
-
-        else if recovery.action = "change_quality" and recovery.newContent <> invalid
-            ' Show quality change message
-            showTemporaryMessage("Switching to lower quality...")
-
-            ' Switch to different quality
-            m.video.qualityChangeRequest = recovery.newContent.qualityID
-            onQualityChangeRequested()
-
-        else if recovery.action = "refresh_auth"
-            ' Show auth message
-            showTemporaryMessage("Refreshing authentication...")
-
-            ' Refresh authentication and retry
-            refreshAuthAndRetry()
-
-        else if recovery.action = "force_lower_quality"
-            ' Show quality message
-            showTemporaryMessage("Adjusting quality for better playback...")
-
-            ' Force switch to lowest available quality
-            if m.video.qualityOptions <> invalid and m.video.qualityOptions.count() > 0
-                lowestQuality = m.video.qualityOptions[m.video.qualityOptions.count() - 1]
-                m.video.qualityChangeRequest = lowestQuality
-                onQualityChangeRequested()
-            end if
-        else if recovery.action = "fail_immediately"
-            ' Get user-friendly error message
-            errorInfo = m.errorHandler.callFunc("getUserFriendlyErrorMessage", errorCode, errorType)
-            showErrorDialog(errorInfo.title, errorInfo.message + Chr(10) + Chr(10) + "Suggestion: " + errorInfo.suggestion)
-            exitPlayer()
+        ' Cancel any in-flight retry timer before creating a new one
+        if m.retryTimer <> invalid
+            m.retryTimer.control = "stop"
+            m.retryTimer.unobserveField("fire")
+            m.retryTimer = invalid
         end if
+        m.retryTimer = CreateObject("roSGNode", "Timer")
+        m.retryTimer.duration = recovery.delay / 1000
+        m.retryTimer.repeat = false
+        m.retryTimer.observeField("fire", "retryPlayback")
+        m.retryTimer.control = "start"
     else
-        if m.errorHandler.callFunc("shouldGiveUp")
-            ' Get user-friendly error message for final failure
-            errorInfo = m.errorHandler.callFunc("getUserFriendlyErrorMessage", errorCode, errorType)
-            showErrorDialog(errorInfo.title, errorInfo.message)
-            exitPlayer()
-        end if
+        errorInfo = m.errorHandler.callFunc("getUserFriendlyErrorMessage", errorCode, errorType)
+        showErrorDialog(errorInfo.title, errorInfo.message + Chr(10) + Chr(10) + "Suggestion: " + errorInfo.suggestion)
+        exitPlayer()
     end if
 end sub
 
 sub handleBufferingState()
-    if m.bufferStartTime = 0
-        m.bufferStartTime = CreateObject("roDateTime").AsSeconds()
-    end if
-
-    ' Check for excessive buffering
-    currentTime = CreateObject("roDateTime").AsSeconds()
-    bufferDuration = currentTime - m.bufferStartTime
-
-    if bufferDuration > 10 ' More than 10 seconds of buffering
-        recovery = m.errorHandler.callFunc("handleBufferStall", m.video)
-
-        if recovery.shouldRecover
-            if recovery.action = "reduce_quality"
-                ' Switch to lower quality
-                lowerQuality = findLowerQuality()
-                if lowerQuality <> invalid
-                    m.video.qualityChangeRequest = lowerQuality
-                    onQualityChangeRequested()
-                end if
-            end if
-        end if
-
-        m.bufferStartTime = 0 ' Reset timer
-    end if
-
     ' Start a timer to check for stuck buffering.
     ' 25s gives Twitch CDN enough time for initial segment delivery on busy streams.
     if m.bufferCheckTimer = invalid
@@ -861,45 +806,13 @@ sub retryPlayback()
     playContent(true)
 end sub
 
-sub refreshAuthAndRetry()
-    ' TODO: Implement auth refresh logic
-    ' For now, just retry
-    retryPlayback()
-end sub
-
-function findLowerQuality() as dynamic
-    if m.video.qualityOptions = invalid or m.video.qualityOptions.count() = 0
-        return invalid
-    end if
-
-    currentQuality = m.video.selectedQuality
-    if currentQuality = invalid
-        currentQuality = m.video.qualityOptions[0]
-    end if
-
-    ' Find current index
-    currentIndex = -1
-    for i = 0 to m.video.qualityOptions.count() - 1
-        if m.video.qualityOptions[i] = currentQuality
-            currentIndex = i
-            exit for
-        end if
-    end for
-
-    ' Return next lower quality
-    if currentIndex >= 0 and currentIndex < m.video.qualityOptions.count() - 1
-        return m.video.qualityOptions[currentIndex + 1]
-    end if
-
-    return invalid
-end function
-
 sub showErrorDialog(title as string, message as string)
     dialog = CreateObject("roSGNode", "Dialog")
     dialog.title = title
     dialog.message = message
     dialog.buttons = ["OK"]
     dialog.observeField("buttonSelected", "onErrorDialogDismissed")
+    dialog.observeField("wasClosed", "onErrorDialogDismissed") ' closed with Back
     ' Use the scene's dialog property, not m.top.dialog
     scene = m.top.getScene()
     if scene <> invalid
@@ -909,10 +822,10 @@ sub showErrorDialog(title as string, message as string)
 end sub
 
 sub onErrorDialogDismissed()
-    scene = m.top.getScene()
-    if scene <> invalid
-        scene.dialog = invalid
-    end if
+    if m.errorDialog = invalid then return
+    m.errorDialog.unobserveField("buttonSelected")
+    m.errorDialog.unobserveField("wasClosed")
+    m.errorDialog.close = true
     m.errorDialog = invalid
     exitPlayer()
 end sub
@@ -958,7 +871,7 @@ sub onDurationChanged()
 end sub
 
 sub onVideoBack()
-    ' Called when CustomVideo's back field is true
+    ' Called when the on-screen Back button of StitchVideo/CustomVideo is pressed
     m.allowBreak = true
     exitPlayer()
 end sub

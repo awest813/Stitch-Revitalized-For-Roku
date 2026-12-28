@@ -87,14 +87,18 @@ sub main()
         if m.top.contentRequested.contentType = "VOD"
             if rsp = invalid or rsp.data = invalid or rsp.data.video = invalid or rsp.data.video.playbackAccessToken = invalid
                 trackEvent("content_fetch_error", { content_type: "VOD", error_type: "token_fetch_failed", content_id: m.top.contentRequested.contentId, streamer_login: m.top.contentRequested.streamerLogin })
-                m.top.response = invalid
+                respondWithError("This video could not be loaded. Please try again later.")
                 return
             end if
             usherUrl = "https://usher.ttvnw.net/vod/" + rsp.data.video.id + ".m3u8?playlist_include_framerate=true&allow_source=true&player_type=pulsar&player_backend=mediaplayer&reassignments_supported=true&nauth=" + rsp.data.video.playbackAccessToken.value.EncodeUri() + "&nauthsig=" + rsp.data.video.playbackAccessToken.signature
         else if m.top.contentRequested.contentType = "LIVE"
             if rsp = invalid or rsp.data = invalid or rsp.data.user = invalid or rsp.data.user.stream = invalid or rsp.data.user.stream.playbackAccessToken = invalid or rsp.data.user.stream.playbackAccessToken.value = invalid
                 trackEvent("content_fetch_error", { content_type: "LIVE", error_type: "token_fetch_failed", content_id: m.top.contentRequested.contentId, streamer_login: m.top.contentRequested.streamerLogin })
-                m.top.response = invalid
+                if rsp?.data?.user <> invalid and rsp.data.user.stream = invalid
+                    respondWithError("This channel is currently offline.")
+                else
+                    respondWithError("This stream could not be loaded. Please try again later.")
+                end if
                 return
             end if
             usherUrl = "https://usher.ttvnw.net/api/channel/hls/" + rsp.data.user.login + ".m3u8"
@@ -108,6 +112,9 @@ sub main()
             usherUrl += "&p=" + CreateObject("roDeviceInfo").GetRandomUUID().replace("-", "")
             usherUrl += "&token=" + rsp.data.user.stream.playbackAccessToken.value.EncodeUriComponent()
             usherUrl += "&sig=" + rsp.data.user.stream.playbackAccessToken.signature.EncodeUriComponent()
+        else
+            respondWithError("This content cannot be played.")
+            return
         end if
 
         ' ? "[GetTwitchContent] Final Usher URL: "; usherUrl
@@ -137,7 +144,7 @@ sub main()
         end while
         if usher_response = invalid
             trackEvent("content_fetch_error", { content_type: m.top.contentRequested.contentType, error_type: "usher_request_failed", content_id: m.top.contentRequested.contentId, streamer_login: m.top.contentRequested.streamerLogin })
-            m.top.response = invalid
+            respondWithError("Unable to load this content. Please try again later.")
             return
         end if
 
@@ -160,24 +167,15 @@ sub main()
                         errorMsg = jsonResponse[0].error
                     end if
 
-                    ' Create an error content node to pass back
-                    content = CreateObject("roSGNode", "TwitchContentNode")
-                    content.setFields({
-                        contentType: "ERROR",
-                        title: "VOD Unavailable",
-                        description: errorMsg,
-                        errorCode: jsonResponse[0].error_code
-                    })
-
-                    m.top.response = content
+                    respondWithError(errorMsg, jsonResponse[0].error_code)
                     return
                 else
-                    m.top.response = invalid
+                    respondWithError("Unable to load this content. Please try again later.")
                     return
                 end if
             catch e
                 captureException(e, "GetTwitchContent/parseUsherErrorResponse")
-                m.top.response = invalid
+                respondWithError("Unable to load this content. Please try again later.")
                 return
             end try
         end if
@@ -234,7 +232,7 @@ sub main()
         ' If no streams found, this is a critical error
         if stream_objects.Count() = 0
             trackEvent("content_fetch_error", { content_type: m.top.contentRequested.contentType, error_type: "no_streams_in_manifest", content_id: m.top.contentRequested.contentId, streamer_login: m.top.contentRequested.streamerLogin })
-            m.top.response = invalid
+            respondWithError("Unable to load this content. Please try again later.")
             return
         end if
 
@@ -493,6 +491,25 @@ sub main()
                     end for
                     content.StreamUrls = newStreamUrls
                 end if
+                ' Manual quality changes play directly from metadata
+                for each quality in metadata
+                    proxiedUrls = []
+                    for each streamUrl in quality.StreamUrls
+                        proxiedUrls.push(buildProxyM3u8Url(proxyUrl, streamUrl, variantHints[streamUrl]))
+                    end for
+                    proxiedStreams = []
+                    for i = 0 to quality.Streams.Count() - 1
+                        ' Copy: "Automatic" shares its stream objects with the other entries
+                        proxiedStream = {}
+                        proxiedStream.append(quality.Streams[i])
+                        proxiedStream.url = proxiedUrls[i]
+                        proxiedStreams.push(proxiedStream)
+                    end for
+                    quality.StreamUrls = proxiedUrls
+                    quality.Streams = proxiedStreams
+                    quality.ForwardQueryStringParams = false
+                    quality.isProxied = true
+                end for
                 content.ForwardQueryStringParams = false
                 content.isTransmux = false
                 content.isProxied = true
@@ -502,6 +519,20 @@ sub main()
         m.top.metadata = metadata
     end if
 
+    m.top.response = content
+end sub
+
+' Report a failure as an ERROR content node. Assigning invalid would not work:
+' response already is invalid, so observers would never be notified and the
+' player would sit on a black screen.
+sub respondWithError(description as string, errorCode = "" as dynamic)
+    content = CreateObject("roSGNode", "TwitchContentNode")
+    content.setFields({
+        contentType: "ERROR",
+        title: "Content Unavailable",
+        description: description
+    })
+    if errorCode <> invalid then content.errorCode = errorCode.toStr()
     m.top.response = content
 end sub
 

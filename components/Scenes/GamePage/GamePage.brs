@@ -7,7 +7,8 @@ sub init()
 end sub
 
 sub updatePage()
-    m.top.pageTitle = m.top.contentRequested.gameName
+    m.top.pageTitle = m.top.contentRequested.gameDisplayName
+    if m.top.pageTitle = "" then m.top.pageTitle = m.top.contentRequested.gameName
     m.GetContentTask = createApiTask("getGameDirectoryQuery", "handleRecommendedSections", {
         params: { gameAlias: m.top.contentRequested.gameName }
     })
@@ -17,34 +18,29 @@ function buildContentNodeFromShelves(streams)
     itemsPerRow = 3
     contentCollection = createObject("RoSGNode", "ContentNode")
     row = createObject("RoSGNode", "ContentNode")
-    for i = 0 to (streams.count() - 1) step 1
-        if i mod itemsPerRow = 0
-            row = createObject("RoSGNode", "ContentNode")
-        end if
-        stream = streams[i]
+    for each stream in streams
         if stream = invalid or stream.node = invalid or stream.node.broadcaster = invalid then continue for
-        row.title = ""
         rowItem = createObject("RoSGNode", "TwitchContentNode")
         rowItem.contentId = stream.node.Id
         rowItem.contentType = "LIVE"
         rowItem.previewImageURL = Substitute("https://static-cdn.jtvnw.net/previews-ttv/live_user_{0}-{1}x{2}.jpg", stream.node.broadcaster.login, "1280", "720")
-        rowItem.contentTitle = stream.node.broadcaster.broadcastSettings.title
+        rowItem.contentTitle = stream.node.broadcaster.broadcastSettings?.title
         rowItem.viewersCount = stream.node.viewersCount
         rowItem.streamerDisplayName = stream.node.broadcaster.displayName
         rowItem.streamerLogin = stream.node.broadcaster.login
         rowItem.streamerId = stream.node.broadcaster.id
         rowItem.streamerProfileImageUrl = stream.node.broadcaster.profileImageURL
-        ' rowItem.gameDisplayName = stream.node.game.displayName
-        ' rowItem.Title = stream.node.broadcaster.broadcastsettings.title
-        ' rowItem.secondaryTitle = stream.node.broadcaster.displayName
-        ' rowItem.HDPosterUrl = Substitute("https://static-cdn.jtvnw.net/previews-ttv/live_user_{0}-{1}x{2}.jpg", stream.node.broadcaster.login, "1280", "720")
-        ' rowItem.ShortDescriptionLine1 = stream.node.viewersCount
-        ' rowItem.ShortDescriptionLine2 = stream.node.game.displayName
+        rowItem.gameDisplayName = m.top.contentRequested.gameDisplayName
         row.appendChild(rowItem)
         if row.getChildCount() = itemsPerRow
             contentCollection.appendChild(row)
+            row = createObject("RoSGNode", "ContentNode")
         end if
     end for
+    ' Keep the last, partially filled row
+    if row.getChildCount() > 0
+        contentCollection.appendChild(row)
+    end if
     return contentCollection
 end function
 
@@ -108,3 +104,9 @@ function onKeyEvent(key as string, press as boolean) as boolean
     end if
     return false
 end function
+
+sub onDestroy()
+    m.top.unobserveField("focusedChild")
+    m.rowlist.unobserveField("itemSelected")
+    m.GetContentTask = destroyTask(m.GetContentTask, "response")
+end sub

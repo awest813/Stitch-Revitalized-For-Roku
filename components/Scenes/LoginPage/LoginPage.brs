@@ -12,6 +12,12 @@ sub handleOauthToken()
     ? "[LoginPage] - handleOauthToken"
     rsp = m.oauthtask.response
     if rsp = invalid then return
+    if rsp.access_token = invalid
+        ' Code expired before the user signed in — show a new one, unless the
+        ' page has already been closed.
+        if m.top.getParent() <> invalid then RunContentTask()
+        return
+    end if
     set_user_setting("access_token", rsp.access_token)
     set_user_setting("device_code", get_user_setting("temp_device_code"))
     if get_user_setting("device_code") = get_user_setting("temp_device_code")

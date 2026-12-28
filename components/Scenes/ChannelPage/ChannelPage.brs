@@ -45,6 +45,10 @@ end sub
 sub updateChannelInfo()
     rsp = m.GetContentTask.response
     if rsp = invalid then return
+    ' Channels opened from Recently Watched carry no id; chat emotes need it.
+    if rsp.streamerId <> invalid
+        m.top.contentRequested.streamerId = rsp.streamerId
+    end if
     m.description.infoText = rsp.description
     m.followers.text = numberToText(rsp.followerCount) + " " + tr("followers")
     if rsp.profileImageUrl <> invalid
@@ -59,8 +63,7 @@ function buildContentNodeFromShelves(rsp)
     if rsp.isLive
         row = createObject("RoSGNode", "ContentNode")
         row.title = "Live Stream"
-        rowItem = m.top.contentRequested
-        row.appendChild(rowItem)
+        row.appendChild(buildLiveItem(rsp))
         contentCollection.appendChild(row)
     end if
     shelves = rsp.videoShelves
@@ -98,9 +101,33 @@ function buildContentNodeFromShelves(rsp)
             end if
             row.appendChild(rowItem)
         end for
-        contentCollection.appendChild(row)
+        ' updateRowList sizes rows by their first item; an empty row would shift
+        ' the heights of every row after it.
+        if row.getChildCount() > 0
+            contentCollection.appendChild(row)
+        end if
     end for
     return contentCollection
+end function
+
+' The channel may have been opened from an offline card, the account menu or
+' Recently Watched, whose content is not a playable LIVE item. Build one from
+' the channel response.
+function buildLiveItem(rsp) as object
+    login = m.top.contentRequested.streamerLogin
+    rowItem = createObject("RoSGNode", "TwitchContentNode")
+    setTwitchContentFields(rowItem, m.top.contentRequested.getFields())
+    setTwitchContentFields(rowItem, {
+        contentType: "LIVE",
+        contentId: rsp.streamId,
+        contentTitle: rsp.streamTitle,
+        gameDisplayName: rsp.streamGame,
+        previewImageURL: Substitute("https://static-cdn.jtvnw.net/previews-ttv/live_user_{0}-{1}x{2}.jpg", login, "1280", "720")
+    })
+    ' Assign after contentType so viewersDisplay gets the right suffix
+    rowItem.viewersCount = 0
+    if rsp.viewersCount <> invalid then rowItem.viewersCount = rsp.viewersCount
+    return rowItem
 end function
 
 sub updateRowList(contentCollection)
@@ -163,9 +190,6 @@ function onKeyEvent(key as string, press as boolean) as boolean
         if key = "back"
             m.top.backPressed = true
             return true
-        end if
-        if key = "OK"
-            ? "selected"
         end if
     end if
     return false

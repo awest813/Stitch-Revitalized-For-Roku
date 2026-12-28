@@ -19,6 +19,11 @@ function getChannelHomeQuery() as object
         followerCount: channel?.followers?.totalCount ?? 0,
         profileImageUrl: channel?.profileImageUrl,
         isLive: channel?.stream <> invalid,
+        streamId: channel?.stream?.id,
+        streamTitle: channel?.broadcastSettings?.title,
+        streamGame: channel?.stream?.game?.displayName,
+        viewersCount: channel?.stream?.viewersCount,
+        streamerId: channel?.id,
         videoShelves: channel?.videoShelves?.edges ?? []
     }
     m.top.control = TaskControl.STOP

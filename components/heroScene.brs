@@ -70,10 +70,11 @@ sub cleanUserData()
         set_setting("active_user", "$default$")
         ? "active User: "; get_setting("active_user", "$default$")
     else
-        for each key in getRegistryKeys("$default$")
-            if key <> "temp_device_code" and key <> "device_code"
-                unset_user_setting(key)
-            end if
+        ' Anonymous users have no token, so validation fails on every launch.
+        ' Only drop leftover account data — wiping the whole section would reset
+        ' their preferences (chat, quality, proxy URL, ...) each time.
+        for each key in ["access_token", "refresh_token", "login", "id", "display_name", "profile_image_url"]
+            unset_user_setting(key)
         end for
     end if
 end sub
@@ -281,12 +282,14 @@ sub onMenuSelection()
     isFirstLoad = (m.activeNode = invalid)
     ' If user is already logged in, show them their user page
     if menuItem = "LoginPage" and get_setting("active_user", "$default$") <> "$default$"
+        if m.activeNode = invalid then return
         content = createObject("roSGNode", "TwitchContentNode")
         content.streamerDisplayName = get_user_setting("display_name")
         content.streamerLogin = get_user_setting("login")
         content.streamerId = get_user_setting("id")
         content.streamerProfileImageUrl = get_user_setting("profile_image_url")
         content.contentType = "STREAMER"
+        m.activeNode.playContent = false
         m.activeNode.contentSelected = content
     else
         if m.menu.focusedChild = invalid then return
@@ -365,11 +368,15 @@ sub onContentSelected()
 end sub
 
 sub onBackPressed()
+    if m.activeNode = invalid then return
     if m.activeNode.backPressed = invalid or not m.activeNode.backPressed then return
     if m.footprints.Count() > 0
-        if m.activeNode <> invalid
-            m.top.removeChild(m.activeNode)
-        end if
+        ' Unobserve first: a removed VideoPlayer can still signal backPressed
+        ' (task teardown, error dialog dismissal), which would otherwise be
+        ' handled against the scene we are returning to.
+        m.activeNode.unobserveField("backPressed")
+        m.activeNode.unobserveField("contentSelected")
+        m.top.removeChild(m.activeNode)
         m.activeNode = m.footprints.pop()
         ' Restore focus to previously focused child if available
         if m.activeNode.lastFocus <> invalid
@@ -402,6 +409,7 @@ function onKeyEvent(key, press) as boolean
     end if
 
     if key = "down"
+        m.recentBar.itemHasFocus = false
         m.activeNode.setFocus(true)
         return true
     end if

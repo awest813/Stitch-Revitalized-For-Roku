@@ -23,13 +23,34 @@ sub resetVisibility()
     if m.liveicon <> invalid then m.liveicon.visible = true
     if m.itemViewers <> invalid then m.itemViewers.visible = true
     if m.viewsRect <> invalid then m.viewsRect.visible = true
-    if m.runtimeRect <> invalid then m.runtimeRect.visible = true
-    if m.runtimeLabel <> invalid then m.runtimeLabel.visible = true
+    ' Nothing fills in the runtime badge, so it must stay hidden
+    if m.runtimeRect <> invalid then m.runtimeRect.visible = false
+    if m.runtimeLabel <> invalid then m.runtimeLabel.visible = false
     if m.timestampLabel <> invalid then m.timestampLabel.visible = true
     if m.timestampRect <> invalid then m.timestampRect.visible = true
 end sub
 
+' Restore the 16:9 card geometry from VideoItem.xml. GAME and USER cards change
+' it, and a recycled component would otherwise keep their size and offsets.
+sub applyThumbnailLayout()
+    m.itemposter.width = 320
+    m.itemposter.height = 180
+    m.itemposter.loadWidth = 320
+    m.itemposter.loadHeight = 180
+    m.itemlabel.maxWidth = 320
+    m.itemlabel.translation = [0, 200]
+    m.itemSubtitle.translation = [0, 210]
+end sub
+
+' "Streamer - Game", without a dangling separator when the game is unknown.
+function streamerAndGame() as string
+    game = m.top.itemContent.gameDisplayName
+    if game = "" then return m.top.itemContent.streamerDisplayName
+    return m.top.itemContent.streamerDisplayName + " - " + game
+end function
+
 sub showcontent()
+    if m.top.itemContent = invalid then return
     resetVisibility()
     GlobalSettings()
     if m.top.itemContent.contentType = "GAME"
@@ -81,6 +102,7 @@ sub LiveSettings()
     if m.itemViewers = invalid or m.viewsRect = invalid then return
     if m.itemSubtitle = invalid then return
     if m.timestampLabel = invalid or m.timestampRect = invalid then return
+    applyThumbnailLayout()
     m.itemViewers.text = m.top.itemContent.viewersDisplay
     try
         m.viewsRect.height = m.itemViewers.boundingRect().height
@@ -88,7 +110,7 @@ sub LiveSettings()
     catch e
     end try
     m.itemposter.uri = m.top.itemContent.previewImageURL
-    m.itemSubtitle.text = m.top.itemContent.streamerDisplayName + " - " + m.top.itemContent.gameDisplayName
+    m.itemSubtitle.text = streamerAndGame()
     m.itemlabel.text = m.top.itemContent.contentTitle
     m.timestampLabel.visible = false
     m.timestampRect.visible = false
@@ -100,6 +122,7 @@ sub VodSettings()
     if m.itemViewers = invalid or m.viewsRect = invalid then return
     if m.itemSubtitle = invalid then return
     if m.timestampLabel = invalid or m.timestampRect = invalid then return
+    applyThumbnailLayout()
     m.liveicon.visible = false
     m.itemViewers.text = m.top.itemContent.viewersDisplay
     try
@@ -111,7 +134,7 @@ sub VodSettings()
     catch e
     end try
     m.itemposter.uri = m.top.itemContent.previewImageURL
-    m.itemSubtitle.text = m.top.itemContent.streamerDisplayName + " - " + m.top.itemContent.gameDisplayName
+    m.itemSubtitle.text = streamerAndGame()
     m.itemlabel.text = m.top.itemContent.contentTitle
 end sub
 
@@ -121,6 +144,7 @@ sub ClipSettings()
     if m.itemViewers = invalid or m.viewsRect = invalid then return
     if m.itemSubtitle = invalid then return
     if m.timestampLabel = invalid or m.timestampRect = invalid then return
+    applyThumbnailLayout()
     m.liveicon.visible = false
     m.itemViewers.text = m.top.itemContent.viewersDisplay
     try
@@ -132,7 +156,7 @@ sub ClipSettings()
     catch e
     end try
     m.itemposter.uri = m.top.itemContent.previewImageURL
-    m.itemSubtitle.text = m.top.itemContent.streamerDisplayName + " - " + m.top.itemContent.gameDisplayName
+    m.itemSubtitle.text = streamerAndGame()
     m.itemlabel.text = m.top.itemContent.contentTitle
 end sub
 

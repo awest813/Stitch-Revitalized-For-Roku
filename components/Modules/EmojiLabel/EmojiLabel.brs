@@ -43,13 +43,14 @@ sub doScroll()
         if m.top.repeatCount <> 0
             m.animation.repeat = true
             m.timer.repeat = true
-            ' this sleep is so that when you change from one item to another,
+            m.animation.duration = (m.top.width / m.top.maxWidth) * 2
+            ' this delay is so that when you change from one item to another,
             ' you have enough time to read the first 1-2 words before scrolling.
-            sleep(200)
+            ' (Not sleep(): that would block the render thread on every focus.)
+            m.animation.delay = 0.2
+            m.timer.duration = m.animation.duration + m.animation.delay
             m.animation.control = "start"
             m.timer.control = "start"
-            m.animation.duration = (m.top.width / m.top.maxWidth) * 2
-            m.timer.duration = (m.top.width / m.top.maxWidth) * 2
             ' else
             '     m.animation.repeat = false
             '     ' m.animation.control = "stop"

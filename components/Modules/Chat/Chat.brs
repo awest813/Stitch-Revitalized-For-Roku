@@ -242,6 +242,8 @@ sub onNewCommentObj()
     if m.chat.nextCommentObj <> invalid
         comment = m.chat.nextCommentObj
         display_name = comment.tags.display_name
+        ' Twitch sends an empty display-name for users who never set one
+        if display_name = invalid then display_name = comment?.source?.nick
         message = comment.parameters.trim()
         color = ""
         if comment?.tags?.color <> invalid
@@ -280,7 +282,7 @@ sub onNewCommentObj()
             end if
         end for
 
-        if display_name = "" or message = ""
+        if display_name = invalid or display_name = "" or message = ""
             m.chat.readyForNextComment = true
             return
         end if

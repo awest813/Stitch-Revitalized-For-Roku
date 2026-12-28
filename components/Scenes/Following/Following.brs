@@ -174,7 +174,9 @@ sub handleItemSelected()
         ' Use the existing live handler for direct playback
         handleLiveItemSelected()
     else
-        ' Regular navigation for other content types
+        ' Regular navigation for other content types. Reset playContent: it stays
+        ' true after a live stream was played and would open the VideoPlayer.
+        m.top.playContent = false
         m.top.contentSelected = selectedItem
     end if
 end sub

@@ -8,9 +8,21 @@ query ChannelHome_Query(
                 id
                 __typename
                 login
+                broadcastSettings {
+                id
+                __typename
+                title
+                }
                 stream {
                 id
                 __typename
+                viewersCount
+                game {
+                    displayName
+                    name
+                    id
+                    __typename
+                }
                 }
                 videoShelves {
                 edges {
